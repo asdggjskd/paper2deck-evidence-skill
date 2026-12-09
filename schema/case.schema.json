@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Flexible organizer case envelope",
+  "type": "object",
+  "required": ["case_id", "output_contract"],
+  "properties": {
+    "case_id": {"type": "string"},
+    "output_contract": {"type": ["object", "array", "string"]},
+    "paper": {"type": "string", "description": "Path to the actual PDF or research material; alternative organizer field names are resolved at runtime."},
+    "template": {"type": "string", "description": "Path to the actual master/layout-based PPTX or PPTM."},
+    "slide_count": {"type": "integer", "minimum": 1},
+    "max_slides": {"type": "integer", "minimum": 1},
+    "audience": {"type": "string"},
+    "language": {"type": "string"},
+    "required_inputs": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": true
+}

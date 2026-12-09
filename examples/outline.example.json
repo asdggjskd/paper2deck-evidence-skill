@@ -1,0 +1,20 @@
+{
+  "case_id": "synthetic-interface-example",
+  "title": "示例：合成论文标题，不是正式案例结果",
+  "slides": [
+    {
+      "page": 1,
+      "role": "problem",
+      "title": "示例：每个页面主张都需要原始证据",
+      "claim": "示例：合成方法将页面主张映射到来源句子。",
+      "layout": "Title and Content",
+      "bullets": ["示例：此句仅演示字段结构。"],
+      "evidence": [
+        {"document": "doc-1", "page": 1, "kind": "section", "id": "Methods", "section": "Methods", "quote": "This synthetic sentence exists only to demonstrate the interface."}
+      ],
+      "notes": {"transition": "示例：下一页说明验证步骤。", "emphasis": "示例：实际运行时引用必须来自真实输入。", "qa": "示例：回答时返回原始页码。"}
+    }
+  ],
+  "uncertainty": ["这是合成接口示例，不是正式案例输出。"],
+  "deck_options": {"preserve_existing_slides": false}
+}

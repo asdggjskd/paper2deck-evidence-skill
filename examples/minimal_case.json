@@ -1,0 +1,13 @@
+{
+  "case_id": "synthetic-interface-example",
+  "paper": "/replace/with/example-paper.pdf",
+  "template": "/replace/with/example-template.pptx",
+  "max_slides": 6,
+  "audience": "graduate researchers",
+  "output_contract": {
+    "editable_presentation": {"type": "string"},
+    "evidence_map": {"type": "string"},
+    "rendered_pdf": {"type": "string"},
+    "case_status": {"type": "string"}
+  }
+}

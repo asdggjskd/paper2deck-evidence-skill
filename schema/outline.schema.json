@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Page-level academic presentation and evidence map",
+  "type": "object",
+  "required": ["title", "slides"],
+  "properties": {
+    "case_id": {"type": "string"},
+    "title": {"type": "string", "minLength": 1},
+    "slides": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["page", "role", "title", "claim", "bullets", "evidence", "notes"],
+        "properties": {
+          "page": {"type": "integer", "minimum": 1},
+          "role": {"enum": ["problem", "method", "result", "conclusion", "limitation", "acknowledgement", "问题", "方法", "结果", "结论", "局限", "致谢"]},
+          "title": {"type": "string", "minLength": 1},
+          "claim": {"type": "string", "minLength": 1},
+          "layout": {"type": ["string", "integer"]},
+          "bullets": {"type": "array", "maxItems": 4, "items": {"type": "string"}},
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["page", "kind", "quote"],
+              "properties": {
+                "document": {"type": "string"},
+                "page": {"type": "integer", "minimum": 1},
+                "kind": {"enum": ["figure", "table", "section", "equation", "data"]},
+                "id": {"type": "string"},
+                "section": {"type": "string"},
+                "quote": {"type": "string", "minLength": 1},
+                "clip": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}}
+              },
+              "anyOf": [{"required": ["id"]}, {"required": ["section"]}]
+            }
+          },
+          "notes": {
+            "oneOf": [
+              {"type": "string"},
+              {"type": "object", "properties": {"transition": {"type": "string"}, "emphasis": {"type": "string"}, "qa": {"type": "string"}}}
+            ]
+          }
+        }
+      }
+    },
+    "uncertainty": {"type": "array", "items": {"type": ["string", "object"]}},
+    "deck_options": {"type": "object", "properties": {"preserve_existing_slides": {"type": "boolean"}}}
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "title_font_pt": 28,
+  "body_font_pt": 18,
+  "source_font_pt": 9,
+  "max_font_reduction_pt": 4,
+  "max_bullets_per_slide": 4,
+  "max_images_per_slide": 2,
+  "preview_dpi": 110,
+  "minimum_preview_bytes": 1024
+}
