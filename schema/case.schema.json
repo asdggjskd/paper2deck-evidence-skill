@@ -12,8 +12,7 @@
     "max_slides": {"type": "integer", "minimum": 1},
     "audience": {"type": "string"},
     "language": {"type": "string"},
-    "required_inputs": {"type": "array", "items": {"type": "string"}},
-    "preserve_existing_slides": {"type": "boolean", "description": "When true, existing slides count toward the exact/maximum total slide budget."}
+    "required_inputs": {"type": "array", "items": {"type": "string"}}
   },
   "additionalProperties": true
 }

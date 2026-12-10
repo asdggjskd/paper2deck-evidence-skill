@@ -42,8 +42,7 @@ PATTERNS: tuple[tuple[tuple[str, ...], str], ...] = (
 def _contract_value(name: str, result: dict[str, Any]) -> tuple[Any, str]:
     key = snake(name)
     artifact = result.get("artifact", {})
-    # Generic "id" must never swallow evidence_map, slide_id, or other contract
-    # fields merely because their names contain those two letters.
+    # Only exact identifiers map to case_id; evidence_map must not match "id".
     if key in {"case_id", "caseid", "id", "uuid"}:
         return result.get("case_id", ""), ""
     if key in result:
@@ -186,8 +185,6 @@ def build_result(
     elif blocking:
         result["case_status"] = "blocked"
     elif phase == "prepare":
-        # A successful preparation pass has no evidence/deck yet by design. It is
-        # incomplete work in progress, not a blocked case; the Agent must compile.
         result["case_status"] = "incomplete"
     elif not evidence:
         result["case_status"] = "blocked"

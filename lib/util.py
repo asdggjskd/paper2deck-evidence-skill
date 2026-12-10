@@ -44,29 +44,19 @@ def canonical_text(value: Any) -> str:
     return re.sub(r"(?<=[A-Za-z])-(?=\s+[a-z])", "", text).strip()
 
 
-NUMBER_PATTERN = r"[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?"
-
-
-def is_identifier_number(text: str, start: int) -> bool:
-    """Exclude the numeric suffix of model/metric names such as GPT-2 and Top-1."""
-    return start >= 2 and text[start - 1] == "-" and text[start - 2].isalpha()
-
-
-def number_matches(value: Any):
-    """Yield signed/decimal/scientific numbers while retaining range endpoints."""
+def numeric_tokens(value: Any) -> set[str]:
+    """Numeric values in a string, ignoring labels such as Figure 1, p. 3, and GPT-2."""
     text = canonical_text(value)
     text = re.sub(r"(?i)\b(?:fig(?:ure)?|tab(?:le)?|eq(?:uation)?|page|pages|p|pp)\.?\s*\.?\s*\d+[A-Za-z]?", " ", text)
     text = re.sub(r"\[[0-9,\-;\s]+\]", " ", text)
-    for match in re.finditer(rf"(?<![A-Za-z0-9_]){NUMBER_PATTERN}", text):
-        if is_identifier_number(text, match.start()):
-            continue
-        yield match
-
-
-def numeric_tokens(value: Any) -> set[str]:
-    """Normalized numeric values, ignoring labels and model names but not signed data."""
     values: set[str] = set()
-    for match in number_matches(value):
+    for match in re.finditer(r"\d[\d,]*(?:\.\d+)?", text):
+        before = text[match.start() - 1:match.start()]
+        after = text[match.end():match.end() + 2]
+        if before and (before.isalnum() or before in "-_%"):
+            continue
+        if after.startswith("-") and len(after) == 2 and after[1].isalnum():
+            continue
         try:
             values.add(f"{float(match.group(0).replace(',', '')):g}")
         except ValueError:

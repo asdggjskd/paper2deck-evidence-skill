@@ -88,8 +88,8 @@ def _select_layout(presentation: Any, slide: dict[str, Any], position: int) -> t
                 value += 7
             value += 4 * any(kind in TITLE_TYPES for kind in types)
             value += sum(kind not in EXCLUDED_BODY_TYPES for kind in types)
-            # Do not prefer picture-only layouts: crops are placed with contain
-            # geometry, and a title+body placeholder is required for editable text.
+            if any(kind == "PICTURE" for kind in types) and any(item.get("crop") for item in slide.get("evidence", []) if isinstance(item, dict)):
+                value += 5
             return value
         selected = max(layouts, key=score)
     if selected is None:
