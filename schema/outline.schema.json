@@ -14,7 +14,7 @@
         "required": ["page", "role", "title", "claim", "bullets", "evidence", "notes"],
         "properties": {
           "page": {"type": "integer", "minimum": 1},
-          "role": {"enum": ["problem", "method", "result", "conclusion", "limitation", "acknowledgement", "问题", "方法", "结果", "结论", "局限", "致谢"]},
+          "role": {"enum": ["title", "problem", "method", "result", "conclusion", "limitation", "acknowledgement", "标题", "问题", "方法", "结果", "结论", "局限", "致谢"]},
           "title": {"type": "string", "minLength": 1},
           "claim": {"type": "string", "minLength": 1},
           "layout": {"type": ["string", "integer"]},

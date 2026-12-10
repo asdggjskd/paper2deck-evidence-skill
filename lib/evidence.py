@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from .util import canonical_text, normalize_text, numeric_tokens, relative_name, sha256_file, write_json
+from .util import NUMBER_PATTERN, canonical_text, is_identifier_number, normalize_text, numeric_tokens, relative_name, sha256_file, write_json
 
 try:
     import fitz
@@ -18,7 +18,7 @@ except ImportError:
 
 CAPTION_RE = re.compile(r"^\s*((?:Fig(?:ure)?|Tab(?:le)?|Fig\.|Exhibit)\s*\.?\s*\d+[A-Za-z]?)\s*[:.\-–]?\s*(.*)$", re.I)
 SECTION_RE = re.compile(r"^\s*(?:\d+(?:\.\d+)*[.)]?\s+)?(Abstract|Introduction|Related Work|Background|Methods?|Methodology|Materials and Methods|Experiments?|Evaluation|Results?(?: and Discussion)?|Discussion|Conclusions?|Limitations?|Future Work|Acknowledg(?:e)?ments?|References|摘要|引言|相关工作|方法|实验|结果|讨论|结论|局限|致谢)\s*[:.]?\s*$", re.I)
-ROLE_ALIASES = {"问题": "problem", "方法": "method", "结果": "result", "结论": "conclusion", "局限": "limitation", "致谢": "acknowledgement"}
+ROLE_ALIASES = {"标题": "title", "问题": "problem", "方法": "method", "结果": "result", "结论": "conclusion", "局限": "limitation", "致谢": "acknowledgement"}
 REQUIRED_ROLES = ("problem", "method", "result", "conclusion")
 
 
@@ -30,24 +30,44 @@ def _caption_from_line(line: str, page: Any = None) -> dict[str, Any] | None:
     kind = "table" if re.match(r"^(tab|exhibit)", label, re.I) else "figure"
     answer: dict[str, Any] = {"kind": kind, "id": label, "quote": line.strip()}
     if page is not None:
-        rectangles = []
-        for needle in (label, label.replace("Figure", "Fig"), label.replace("Fig", "Figure")):
-            try:
-                rectangles = page.search_for(needle)
-            except Exception:
-                rectangles = []
-            if rectangles:
-                break
-        if rectangles:
-            rect = rectangles[0]
+        geometry: tuple[float, float, float, float] | None = None
+        target = canonical_text(line)
+        block_matches = []
+        try:
+            block_matches = [block for block in page.get_text("blocks") if len(block) > 4 and isinstance(block[4], str) and target and target in canonical_text(block[4])]
+        except Exception:
+            block_matches = []
+        if len(block_matches) == 1:
+            block = block_matches[0]
+            geometry = tuple(float(value) for value in block[:4])
+            answer["clip_basis"] = "unique-caption-text-block"
+        elif not block_matches:
+            # Fallback only when the label itself is unique. Choosing rectangles[0]
+            # can select an in-text citation instead of the actual caption.
+            rectangles = []
+            for needle in (label, label.replace("Figure", "Fig"), label.replace("Fig", "Figure")):
+                try:
+                    rectangles = page.search_for(needle)
+                except Exception:
+                    rectangles = []
+                if rectangles:
+                    break
+            if len(rectangles) == 1:
+                rect = rectangles[0]
+                geometry = (float(rect.x0), float(rect.y0), float(rect.x1), float(rect.y1))
+                answer["clip_basis"] = "unique-caption-label"
+        if geometry is not None:
+            x0, y0, x1, y1 = geometry
             width, height = float(page.rect.width), float(page.rect.height)
-            answer["caption_rect"] = [float(rect.x0), float(rect.y0), float(rect.x1), float(rect.y1)]
+            answer["caption_rect"] = [x0, y0, x1, y1]
             if kind == "figure":
-                clip = [12.0, max(0.0, float(rect.y0) - min(340.0, height * 0.5)), max(12.0, width - 12.0), min(height, float(rect.y1) + 12.0)]
+                clip = [12.0, max(0.0, y0 - min(340.0, height * 0.5)), max(12.0, width - 12.0), min(height, y1 + 12.0)]
             else:
-                clip = [12.0, max(0.0, float(rect.y0) - 10.0), max(12.0, width - 12.0), min(height, float(rect.y1) + 340.0)]
+                clip = [12.0, max(0.0, y0 - 10.0), max(12.0, width - 12.0), min(height, y1 + 340.0)]
             if clip[2] > clip[0] and clip[3] > clip[1]:
                 answer["clip"] = clip
+        else:
+            answer["clip_status"] = "ambiguous-caption-location; inspect the source page and provide an explicit clip"
     return answer
 
 
@@ -72,7 +92,7 @@ def _pdf_pages(path: Path) -> tuple[list[dict[str, Any]], str]:
             for index, page in enumerate(document):
                 raw = page.get_text("text")
                 ordered = page.get_text("text", sort=True)
-                pages.append({"page": index + 1, "text": raw, "ordered_text": ordered, "captions": _page_captions(raw or ordered, page)})
+                pages.append({"page": index + 1, "page_rect": [0.0, 0.0, float(page.rect.width), float(page.rect.height)], "text": raw, "ordered_text": ordered, "captions": _page_captions(raw or ordered, page)})
             return pages, "pymupdf"
         finally:
             document.close()
@@ -109,7 +129,7 @@ def extract_sources(sources: list[dict[str, str]], work_dir: str | Path) -> dict
             for page in pages:
                 visible = page["text"] if page["text"].strip() else page.get("ordered_text", "")
                 sections = [normalize_text(match.group(1)) for match in (SECTION_RE.match(line) for line in visible.splitlines()) if match]
-                all_pages.append({"document": document_id, "file": path.name, "source_path": str(path), "page": page["page"], "text": visible, "ordered_text": page.get("ordered_text", visible), "sections": sections, "captions": page["captions"], "_forms": _forms(visible, page.get("ordered_text", ""))})
+                all_pages.append({"document": document_id, "file": path.name, "source_path": str(path), "page": page["page"], "page_rect": page.get("page_rect"), "text": visible, "ordered_text": page.get("ordered_text", visible), "sections": sections, "captions": page["captions"], "_forms": _forms(visible, page.get("ordered_text", ""))})
         except Exception as error:
             errors.append({"file": path.name, "reason": f"{type(error).__name__}: {error}"})
     index = {"documents": documents, "pages": all_pages, "errors": errors}
@@ -137,6 +157,10 @@ def reuse_source_index(cached_path: str | Path, sources: list[dict[str, str]]) -
     except (OSError, ValueError):
         return None
     if not isinstance(cached, dict) or not cached.get("documents") or cached.get("errors"):
+        return None
+    live_names = [Path(item["path"]).name for item in sources if Path(item["path"]).is_file()]
+    if len(live_names) != len(set(live_names)):
+        # Basename-based legacy caches cannot disambiguate same-named supplements.
         return None
     expected = {Path(item["path"]).name: sha256_file(item["path"]) for item in sources if Path(item["path"]).is_file()}
     stored = {item.get("file"): item.get("sha256") for item in cached["documents"]}
@@ -182,7 +206,7 @@ def make_draft_outline(index: dict[str, Any], constraints: dict[str, Any]) -> di
     if index["pages"]:
         first = index["pages"][0]
         title = summary["title"]
-        pages.append({"page": 1, "role": "problem", "title": title, "claim": title, "bullets": [], "evidence": [{"document": first["document"], "page": first["page"], "kind": "section", "id": "Title", "section": "Title", "quote": title}], "notes": {"transition": "Move from the paper identity to the research problem.", "emphasis": "Keep the source title unchanged.", "qa": "Use the title page for provenance."}})
+        pages.append({"page": 1, "role": "title", "title": title, "claim": title, "bullets": [], "evidence": [{"document": first["document"], "page": first["page"], "kind": "section", "id": "Title", "section": "Title", "quote": title}], "notes": {"transition": "Move from the paper identity to the research problem.", "emphasis": "Keep the source title unchanged.", "qa": "Use the title page for provenance."}})
     role_patterns = [
         ("problem", r"\b(?:challenge|problem|question|however|aim|motivat|remains difficult)",
          r"(?:挑战|问题|然而|旨在|动机|难以)"),
@@ -248,10 +272,12 @@ def _unit_category(unit: str) -> str:
     return ""
 
 
-def _number_units(text: str) -> dict[str, dict[str, str]]:
-    """Map each numeric value to its display unit and unit category."""
-    answer: dict[str, dict[str, str]] = {}
-    for match in re.finditer(r"(?<![A-Za-z0-9_])(\d[\d,]*(?:\.\d+)?)\s*(%|percent|pct|[A-Za-zμ°µ]{1,10})(?![A-Za-z0-9])", text):
+def _number_units(text: str) -> dict[str, dict[str, Any]]:
+    """Map each signed/scientific numeric value to its display unit and category."""
+    answer: dict[str, dict[str, Any]] = {}
+    for match in re.finditer(rf"(?<![A-Za-z0-9_])({NUMBER_PATTERN})\s*(%|percent|pct|[A-Za-zμ°µ]{{1,10}})(?![A-Za-z0-9])", text):
+        if is_identifier_number(text, match.start(1)):
+            continue
         try:
             value = f"{float(match.group(1).replace(',', '')):g}"
         except ValueError:
@@ -294,6 +320,11 @@ def verify_outline(outline: dict[str, Any], index: dict[str, Any], constraints: 
             page_reports.append({"slide": position, "source_page": None, "valid": False, "errors": ["Slide entry must be a JSON object"], "evidence_count": 0})
             continue
         errors: list[str] = []
+        bullets = slide.get("bullets", [])
+        if not isinstance(bullets, list) or any(not isinstance(item, str) for item in bullets):
+            errors.append("Slide bullets must be a list of strings")
+        elif len(bullets) > 4:
+            errors.append(f"Slide has {len(bullets)} bullets; the maximum is 4")
         evidence = slide.get("evidence")
         if not isinstance(evidence, list) or not evidence:
             errors.append("Every slide requires a nonempty evidence list")
@@ -329,6 +360,7 @@ def verify_outline(outline: dict[str, Any], index: dict[str, Any], constraints: 
         for warning in _unit_warnings(slide, matched_quotes):
             warning["slide"] = position
             unit_warnings.append(warning)
+            errors.append(f"Unit verification failed for {warning['number']}: displayed {warning['displayed_unit']} but source has {warning['source_unit']}")
         page_reports.append({"slide": position, "source_page": slide.get("page"), "valid": not errors, "errors": errors, "evidence_count": len(evidence)})
     roles: dict[str, int] = {}
     for slide in slides:
@@ -336,10 +368,12 @@ def verify_outline(outline: dict[str, Any], index: dict[str, Any], constraints: 
         role = ROLE_ALIASES.get(raw, raw)
         roles[role] = roles.get(role, 0) + 1
     count_errors = []
-    if constraints.get("exact_slides") is not None and len(slides) != constraints["exact_slides"]:
-        count_errors.append(f"Expected exactly {constraints['exact_slides']} slides, received {len(slides)}")
-    if len(slides) > int(constraints.get("max_slides", 12)):
-        count_errors.append(f"Slide count {len(slides)} exceeds maximum {constraints['max_slides']}")
+    existing = int(constraints.get("existing_slides", 0)) if constraints.get("preserve_existing_slides") else 0
+    total_count = existing + len(slides)
+    if constraints.get("exact_slides") is not None and total_count != constraints["exact_slides"]:
+        count_errors.append(f"Expected exactly {constraints['exact_slides']} total slides including {existing} preserved; received {total_count}")
+    if total_count > int(constraints.get("max_slides", 12)):
+        count_errors.append(f"Total slide count {total_count} exceeds maximum {constraints['max_slides']} including {existing} preserved slides")
     missing_roles = [role for role in REQUIRED_ROLES if roles.get(role, 0) == 0]
     return {"valid": not any(report["errors"] for report in page_reports) and not count_errors and not missing_roles, "pages": page_reports, "roles": roles, "missing_roles": missing_roles, "slide_count_errors": count_errors, "numeric_failures": numeric_failures, "unit_warnings": unit_warnings}
 

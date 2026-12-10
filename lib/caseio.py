@@ -136,7 +136,9 @@ def _constraints(case: dict[str, Any], task_text: str) -> dict[str, Any]:
     max_keys = {"max_slides", "slide_limit", "max_pages", "page_limit", "maximum_slides", "maxslides", "slides_limit"}
     for path, value in _walk(case):
         key = re.sub(r"\[\d+\]$", "", re.sub(r".*\.", "", path)).lower()
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, bool) and key in {"preserve_existing_slides", "preserve_existing", "keep_existing_slides", "retain_existing_slides"}:
+            result["preserve_existing_slides"] = value
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
             if key in exact_keys:
                 result["exact_slides"] = int(value)
             elif key in max_keys:
@@ -155,6 +157,8 @@ def _constraints(case: dict[str, Any], task_text: str) -> dict[str, Any]:
         match = re.search(pattern, task_text, re.I)
         if match:
             result[key] = int(match.group(1))
+    if re.search(r"(?:preserve|keep|retain|do not delete)[^\n.]{0,80}(?:existing|starting|original)[^\n.]{0,40}(?:slides?|pages?|deck)", task_text, re.I) or re.search(r"(?:保留|不得删除|不要删除)[^\n。]{0,30}(?:原有|起始|原始|已有)(?:幻灯片|页面|PPT|演示)", task_text):
+        result["preserve_existing_slides"] = True
     if "max_slides" not in result:
         result["max_slides"] = result.get("exact_slides", 12)
     return result
@@ -185,7 +189,7 @@ def load_case(case_path: str | Path) -> dict[str, Any]:
     sources = [item for item in materials if Path(item["path"]).suffix.lower() in SOURCE_EXTENSIONS]
     decks = [item for item in materials if Path(item["path"]).suffix.lower() in DECK_EXTENSIONS]
     sources.sort(key=lambda item: (any(token in item["context"].lower() for token in ("supp", "appendix")), not any(token in item["context"].lower() for token in PAPER_KEYS), item["file"]))
-    decks.sort(key=lambda item: (not any(token in item["context"].lower() for token in ("template", "master")), item["file"]))
+    decks.sort(key=lambda item: (not any(token in item["context"].lower() for token in ("template", "master", "starting_deck", "starting-deck", "start_deck", "existing_deck")), item["file"]))
     case_id, generated_id = _case_id(case, path)
     missing: list[dict[str, Any]] = []
     if not sources:

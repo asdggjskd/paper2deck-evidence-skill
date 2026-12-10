@@ -7,7 +7,7 @@
 python3 run.py --case examples/minimal_case.json --out ./example-output --work ./example-work --prepare-only
 ```
 
-3. 参考 `outline.example.json` 和 `schema/outline.schema.json`，根据实际论文逐页改写 `./example-work/outline.draft.json`，保存为 `./example-work/outline.json`。示例中的合成引文不能用于真实论文。
+3. 准备阶段不生成 PPT，`result.json` 中 `case_status=incomplete` 属于正常中间状态，应继续后续步骤。参考 `outline.example.json` 和 `schema/outline.schema.json`，根据实际论文逐页改写 `./example-work/outline.draft.json`，保存为 `./example-work/outline.json`。示例中的合成引文不能用于真实论文。
 4. 编译并检查：
 
 ```sh

@@ -19,7 +19,6 @@ def snake(name: str) -> str:
 # Order matters: the most specific artifact kind wins, so deck_pdf can never be
 # mirrored to the editable deck.pptx path.
 PATTERNS: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("case_id", "caseid", "id"), "case_id"),
     (("status", "case_status", "completion_status", "result_status"), "case_status"),
     (("change", "modification", "edit_log", "revision"), "change_log"),
     (("uncertain", "limitation_note", "caveat"), "uncertainty"),
@@ -43,13 +42,15 @@ PATTERNS: tuple[tuple[tuple[str, ...], str], ...] = (
 def _contract_value(name: str, result: dict[str, Any]) -> tuple[Any, str]:
     key = snake(name)
     artifact = result.get("artifact", {})
-    if key in result and key != "case_id":
+    # Generic "id" must never swallow evidence_map, slide_id, or other contract
+    # fields merely because their names contain those two letters.
+    if key in {"case_id", "caseid", "id", "uuid"}:
+        return result.get("case_id", ""), ""
+    if key in result:
         return result[key], ""
     for tokens, target in PATTERNS:
         if not any(token in key for token in tokens):
             continue
-        if target == "case_id":
-            return result.get("case_id", ""), ""
         if target == "case_status":
             return result.get("case_status", ""), ""
         if target == "parse":
@@ -82,6 +83,7 @@ def build_result(
     *,
     parse: dict[str, Any] | None = None,
     requested_status: str = "incomplete",
+    phase: str = "compile",
     outline: dict[str, Any] | None = None,
     evidence_report: dict[str, Any] | None = None,
     deck_report: dict[str, Any] | None = None,
@@ -179,12 +181,16 @@ def build_result(
         verification.append({"check": "output_contract root fields", "result": "fail", "detail": "No output_contract fields could be parsed from case.json"})
     verification.append({"check": "required inputs resolved", "result": "pass" if not result["missing_information"] else "fail", "detail": result["missing_information"] or "All declared inputs and runtime artifacts are available"})
     blocking = {"case_id", "paper", "outline"} & {item.get("field") for item in result["missing_information"]}
-    if not evidence:
-        result["case_status"] = "blocked"
+    if requested_status == "failed":
+        result["case_status"] = "failed"
     elif blocking:
         result["case_status"] = "blocked"
-    elif requested_status == "failed":
-        result["case_status"] = "failed"
+    elif phase == "prepare":
+        # A successful preparation pass has no evidence/deck yet by design. It is
+        # incomplete work in progress, not a blocked case; the Agent must compile.
+        result["case_status"] = "incomplete"
+    elif not evidence:
+        result["case_status"] = "blocked"
     elif allow_complete and not unresolved and verification and all(check.get("result") == "pass" for check in verification):
         result["case_status"] = "complete"
     else:

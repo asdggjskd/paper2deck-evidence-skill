@@ -108,9 +108,15 @@ def main() -> int:
             missing.append({"field": "template", "reason": "No PPTX/PPTM master template was resolved; template compliance cannot be claimed."})
         draft = make_draft_outline(source_index, case_info["constraints"])
         draft["case_id"] = case_info["case_id"]
+        required_preserve = case_info["constraints"].get("preserve_existing_slides")
+        if required_preserve is not None:
+            draft.setdefault("deck_options", {})["preserve_existing_slides"] = bool(required_preserve)
+        draft_existing = int(layout_map.get("existing_slide_count", 0)) if draft.get("deck_options", {}).get("preserve_existing_slides") else 0
+        draft_limit = int(case_info["constraints"].get("exact_slides", case_info["constraints"].get("max_slides", 12)))
+        draft["slide_budget"] = {"existing_slides": draft_existing, "allowed_new_slides": max(0, draft_limit - draft_existing), "total_limit": draft_limit}
         write_json(work_dir / "outline.draft.json", draft)
         if args.prepare_only:
-            _write_result(out_dir, case_info, source_index=source_index, missing_information=missing, uncertainty=["Preparation completed; Agent scientific outline review and deck compilation are still required."], change_log=changes, extra_checks=[{"check": "source preparation", "result": "pass", "detail": "source_index.json, paper.json, layout_map.json and outline.draft.json saved"}], allow_complete=False)
+            _write_result(out_dir, case_info, source_index=source_index, missing_information=missing, uncertainty=["Preparation completed; Agent scientific outline review and deck compilation are still required."], change_log=changes, extra_checks=[{"check": "source preparation", "result": "pass", "detail": "source_index.json, paper.json, layout_map.json and outline.draft.json saved"}], allow_complete=False, phase="prepare")
             return 0
         outline_path = Path(args.outline).resolve() if args.outline else work_dir / "outline.json"
         if args.outline and not outline_path.is_file():
@@ -123,8 +129,18 @@ def main() -> int:
             _write_result(out_dir, case_info, source_index=source_index, missing_information=missing, change_log=changes)
             return 0
         outline["case_id"] = case_info["case_id"]
+        deck_options = outline.setdefault("deck_options", {})
+        if not isinstance(deck_options, dict):
+            deck_options = {}
+            outline["deck_options"] = deck_options
+        # An organizer preservation instruction wins over an Agent omission.
+        preserve = bool(required_preserve) if required_preserve is not None else bool(deck_options.get("preserve_existing_slides", False))
+        deck_options["preserve_existing_slides"] = preserve
+        existing_count = int(layout_map.get("existing_slide_count", 0)) if preserve else 0
+        runtime_constraints = dict(case_info["constraints"])
+        runtime_constraints.update({"existing_slides": existing_count, "preserve_existing_slides": preserve})
         original_count = len(outline.get("slides", [])) if isinstance(outline.get("slides"), list) else 0
-        initial_report = verify_outline(outline, source_index, case_info["constraints"])
+        initial_report = verify_outline(outline, source_index, runtime_constraints)
         valid_numbers = {report["slide"] for report in initial_report.get("pages", []) if report.get("valid")}
         rejected: list[dict[str, Any]] = []
         valid_slides = []
@@ -134,14 +150,17 @@ def main() -> int:
             else:
                 errors = next((report["errors"] for report in initial_report["pages"] if report["slide"] == position), ["Invalid slide entry"])
                 rejected.append({"outline_page": position, "title": slide.get("title") if isinstance(slide, dict) else repr(slide)[:120], "errors": errors})
-        maximum = int(case_info["constraints"].get("max_slides", 12))
-        if len(valid_slides) > maximum:
-            rejected.extend({"outline_page": position, "title": slide.get("title"), "errors": ["Above the maximum slide count"]} for position, slide in enumerate(valid_slides[maximum:], start=maximum + 1))
-            valid_slides = valid_slides[:maximum]
+        maximum = int(runtime_constraints.get("max_slides", 12))
+        exact = runtime_constraints.get("exact_slides")
+        total_limit = int(exact) if exact is not None else maximum
+        allowed_new = max(0, total_limit - existing_count)
+        if len(valid_slides) > allowed_new:
+            rejected.extend({"outline_page": position, "title": slide.get("title"), "errors": [f"Above the total slide-count contract: preserved={existing_count}, allowed_new={allowed_new}"]} for position, slide in enumerate(valid_slides[allowed_new:], start=allowed_new + 1))
+            valid_slides = valid_slides[:allowed_new]
         outline["slides"] = valid_slides
         for position, slide in enumerate(outline["slides"], 1):
             slide["page"] = position
-        evidence_report = verify_outline(outline, source_index, case_info["constraints"])
+        evidence_report = verify_outline(outline, source_index, runtime_constraints)
         if rejected:
             write_json(out_dir / "rejected_pages.json", {"slides": rejected, "reason": "Pages without verifiable evidence must not appear in the deck"})
             changes.append({"file": "outline.json", "change": f"Excluded {len(rejected)} unsupported/over-limit pages", "reason": "Keep only source-verified pages; rejected pages are logged rather than silently dropped"})
@@ -166,14 +185,16 @@ def main() -> int:
         if source_index.get("errors"):
             parse["status"] = "partial"
             parse.setdefault("notes", []).append("One or more source files failed extraction")
+        declared_names = {Path(item["path"]).name for item in case_info.get("sources", []) if item.get("context") != "filesystem_scan"}
+        declared_source_errors = [error for error in source_index.get("errors", []) if error.get("file") in declared_names]
         checks = [
-            {"check": "source documents parsed", "result": "pass" if source_index.get("documents") else "fail", "detail": {"documents": len(source_index.get("documents", [])), "pages": len(source_index.get("pages", []))}},
+            {"check": "source documents parsed", "result": "pass" if source_index.get("documents") and not declared_source_errors else "fail", "detail": {"documents": len(source_index.get("documents", [])), "pages": len(source_index.get("pages", [])), "declared_source_errors": declared_source_errors}},
             {"check": "template layout inventory", "result": "pass" if layout_map.get("status") == "ok" else "fail", "detail": {"status": layout_map.get("status"), "layouts": len(layout_map.get("layouts", [])), "reason": layout_map.get("reason", "")}},
             {"check": "original-page crop extraction", "result": "pass" if not crop_problems else "fail", "detail": crop_problems or "All requested figure/table crops were generated from original PDF pages"},
             {"check": "font measurement/substitution", "result": "pass", "detail": {"family": font.get("family", ""), "substituted": font.get("substituted", True), "reason": font.get("reason", "")}},
             {"check": "all verified pages retained", "result": "pass" if not rejected and original_count == len(enriched["slides"]) else "fail", "detail": {"input_pages": original_count, "included": len(enriched["slides"]), "rejected": len(rejected)}},
         ]
-        allow_complete = bool(evidence_report.get("valid")) and not rejected and not crop_problems and deck_report.get("status") == "ok" and render_report.get("actual_deck_rendered") and render_report.get("nonblank_preview_count") == expected
+        allow_complete = bool(evidence_report.get("valid")) and not rejected and not crop_problems and not declared_source_errors and deck_report.get("status") == "ok" and render_report.get("actual_deck_rendered") and render_report.get("nonblank_preview_count") == expected
         public_deck_report = dict(deck_report)
         public_deck_report["pages"] = [strip_internal(copy.deepcopy(page)) for page in pages]
         result = _write_result(out_dir, case_info, parse=parse, outline=enriched, evidence_report=evidence_report, deck_report=public_deck_report, render_report=render_report, source_index=source_index, missing_information=missing, uncertainty=[{"type": "crop", **problem} for problem in crop_problems], change_log=changes, extra_checks=checks, allow_complete=allow_complete)
