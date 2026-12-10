@@ -10,7 +10,7 @@ description: Use when turning a provided research paper or research material int
 2. Run `python3 /skills/weekly-skill/run.py --case /input/case.json --out /app/output --work /app/work --prepare-only`.
 3. Read `/app/work/paper.json`, `/app/work/outline.draft.json`, `/app/output/layout_map.json`, and `/app/output/probe.json`; query only the needed pages in `source_index.json` instead of loading the full paper twice. A prepare result with `case_status=incomplete` is normal: continue to compilation.
 4. Rewrite the draft as `/app/work/outline.json` following `/skills/weekly-skill/schema/outline.schema.json`. Organize a contribution-led problem → method → key results → conclusion narrative, not section-order excerpts. Use a separate `title` role; add `limitation` only when the paper supports it.
-5. Give every slide one concise claim, at most four short bullets, and nonempty `evidence`. Each item needs PDF `page`, `kind`, figure/table `id` or `section`, and a verbatim `quote`. Every displayed signed/decimal number and its unit must occur in that slide's evidence quotes; unit conflicts and >4 bullets are rejected.
+5. Give every slide one concise claim, at most four short bullets, and nonempty `evidence`. Each item needs PDF `page`, `kind`, figure/table `id` or `section`, and a verbatim `quote`. Every displayed signed/decimal number and its unit must occur in that slide's evidence quotes; unit conflicts are rejected. Over-limit bullets are trimmed to four with an audit record.
 6. For a figure/table, set `kind`/`id` exactly and supply `clip: [x0,y0,x1,y1]` in PDF points from the upper-left origin; `page_rect` gives page bounds. Treat automatic clips as candidates and inspect the original page and crop. Ambiguous caption locations require an explicit clip. Never synthesize scientific imagery.
 7. Write notes as `{transition, emphasis, qa}` without repeating visible text. Select an existing template `layout` by name or index when possible; honor `slide_budget`, including preserved starting slides.
 8. Run `python3 /skills/weekly-skill/run.py --case /input/case.json --out /app/output --work /app/work --outline /app/work/outline.json`.
@@ -19,6 +19,7 @@ description: Use when turning a provided research paper or research material int
 ## Validation
 - `result.json` contains `case_id` and every output-contract key at its root; parsing and case completion states are separate.
 - Each evidence quote occurs verbatim after whitespace normalization on its stated page; each slide has a traceable locator.
+- Minor transcription differences may be repaired only to a unique high-similarity sentence on the cited page; original wording, replacement and similarity remain in the change record. Unrelated or ambiguous quotes are rejected.
 - Required narrative roles and the exact/maximum total page limit are satisfied, including preserved starting slides; unsupported pages are omitted and logged.
 - `deck.pptx` uses the supplied master/layouts, retains editable text and images, and contains non-duplicative notes.
 - `deck.pdf` and `page-01.png` onward come from the actual deck renderer; page counts match and previews are nonblank.

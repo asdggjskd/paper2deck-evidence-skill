@@ -23,7 +23,7 @@ if str(SKILL_DIR) not in sys.path:
 
 from lib.caseio import load_case
 from lib.deck import build_deck, inspect_template, strip_internal
-from lib.evidence import attach_crops, extract_sources, make_draft_outline, reuse_source_index, verify_outline
+from lib.evidence import attach_crops, extract_sources, make_draft_outline, repair_outline_quotes, reuse_source_index, verify_outline
 from lib.export import export_deck
 from lib.fonts import discover_font
 from lib.probe import probe_environment
@@ -128,6 +128,21 @@ def main() -> int:
             missing.append({"field": "outline", "reason": "Outline root is not a JSON object"})
             _write_result(out_dir, case_info, source_index=source_index, missing_information=missing, change_log=changes)
             return 0
+        trimmed_bullets: list[dict[str, Any]] = []
+        for position, slide in enumerate(outline.get("slides", []), 1):
+            if isinstance(slide, dict) and isinstance(slide.get("bullets"), list) and len(slide["bullets"]) > 4:
+                omitted = slide["bullets"][4:]
+                slide["bullets"] = slide["bullets"][:4]
+                trimmed_bullets.append({"slide": position, "omitted": omitted})
+        if trimmed_bullets:
+            outline.setdefault("uncertainty", [])
+            if not isinstance(outline["uncertainty"], list):
+                outline["uncertainty"] = [str(outline["uncertainty"])]
+            outline["uncertainty"].append({"type": "bullet_limit", "detail": trimmed_bullets})
+            changes.append({"file": "outline.json", "change": f"Trimmed over-limit bullets on {len(trimmed_bullets)} slides to the first four", "reason": "Preserve an otherwise valid evidence-backed slide while enforcing readable information density", "detail": trimmed_bullets})
+        outline, quote_repairs = repair_outline_quotes(outline, source_index)
+        if quote_repairs:
+            changes.append({"file": "outline.json", "change": f"Repaired {len(quote_repairs)} non-verbatim quotes to unique nearest source text", "reason": "Correct minor transcription differences without accepting unrelated or ambiguous sources", "detail": quote_repairs})
         outline["case_id"] = case_info["case_id"]
         deck_options = outline.setdefault("deck_options", {})
         if not isinstance(deck_options, dict):

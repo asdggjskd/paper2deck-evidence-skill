@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import difflib
 import json
 import re
 import shutil
@@ -305,6 +306,66 @@ def _unit_warnings(page: dict[str, Any], quotes: list[str]) -> list[dict[str, An
         elif not shown["units"] & cited["units"]:
             warnings.append({"number": value, "displayed_unit": sorted(shown["units"])[0], "source_unit": sorted(cited["units"])[0], "reason": "Displayed unit differs from the quoted source unit"})
     return warnings
+
+
+def _quote_candidates(page: dict[str, Any]) -> list[str]:
+    """Verbatim-after-whitespace-normalization candidates from one source page."""
+    values: list[str] = []
+    for text in {str(page.get("text", "")), str(page.get("ordered_text", ""))}:
+        values.extend(normalize_text(line) for line in text.splitlines() if normalize_text(line))
+        values.extend(_sentences(text))
+    values.extend(normalize_text(caption.get("quote")) for caption in page.get("captions", []) if normalize_text(caption.get("quote")))
+    answer = []
+    seen = set()
+    for value in values:
+        marker = canonical_text(value)
+        if marker and marker not in seen:
+            seen.add(marker)
+            answer.append(value)
+    return answer
+
+
+def repair_outline_quotes(outline: dict[str, Any], index: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Repair only unique, highly similar source quotes on the already cited page.
+
+    The original wording and similarity are retained for audit. Unsupported numbers
+    and units are still checked against the repaired source quote afterwards.
+    """
+    repaired = copy.deepcopy(outline)
+    repairs: list[dict[str, Any]] = []
+    source_pages = index.get("pages", [])
+    for position, slide in enumerate(repaired.get("slides", []) if isinstance(repaired, dict) else [], 1):
+        if not isinstance(slide, dict) or not isinstance(slide.get("evidence"), list):
+            continue
+        for item_index, item in enumerate(slide["evidence"], 1):
+            if not isinstance(item, dict):
+                continue
+            page_number = item.get("page")
+            original = normalize_text(item.get("quote"))
+            quote = canonical_text(original)
+            if not isinstance(page_number, int) or isinstance(page_number, bool) or not quote:
+                continue
+            candidates = [page for page in source_pages if page["page"] == page_number and (not item.get("document") or item.get("document") in {page["document"], page["file"]})]
+            if any(any(quote in form for form in page.get("_forms") or [canonical_text(page.get("text", ""))]) for page in candidates):
+                continue
+            scored = []
+            for source_page in candidates:
+                for candidate in _quote_candidates(source_page):
+                    ratio = difflib.SequenceMatcher(None, quote, canonical_text(candidate)).ratio()
+                    scored.append((ratio, candidate))
+            scored.sort(key=lambda pair: pair[0], reverse=True)
+            if not scored:
+                continue
+            best_score, best_quote = scored[0]
+            second_score = scored[1][0] if len(scored) > 1 else 0.0
+            threshold = 0.94 if len(quote) < 80 else 0.90
+            if best_score < threshold or best_score - second_score < 0.015:
+                continue
+            item["quote_repaired_from"] = original
+            item["quote"] = best_quote
+            item["quote_repair"] = {"method": "unique-nearest-verbatim-source", "similarity": round(best_score, 4)}
+            repairs.append({"slide": position, "evidence": item_index, "from": original, "to": best_quote, "similarity": round(best_score, 4)})
+    return repaired, repairs
 
 
 def verify_outline(outline: dict[str, Any], index: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any]:
